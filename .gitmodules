@@ -1,0 +1,3 @@
+[submodule "driver/libASPL"]
+	path = driver/libASPL
+	url = https://github.com/gavv/libASPL.git

@@ -99,3 +99,12 @@ se inicie, o al reenchufarla con la app cerrada).
 ## Queda para quien construya
 Cómo compilar el driver y libASPL, estructura de carpetas, scripts, y cómo se
 escuchan los cambios de volumen.
+
+## Resultado del paso 0 (31-12-2026)
+- El Mac muestra «XFi Sonido» (virtual, 48 kHz) con control de volumen.
+- El *tap* por dispositivo recibe el audio, sin pedir permisos nuevos.
+- La señal llega antes del volumen (igual a 100 %, 25 % y 0 %): la app aplica v².
+- El primer sonido tras cambiar la salida se perdió entero (2 s) en las 4 series;
+  los siguientes llegaron completos, también tras 12 s en silencio. No depende
+  de `TapAutoStart`. Hay que revisarlo en la app (tarea 4).
+- Pendiente a mano: teclas, punto de color y silencio sin la app.
