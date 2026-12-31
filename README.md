@@ -42,7 +42,7 @@ El driver usa [libASPL](https://github.com/gavv/libASPL) (MIT).
 ## Ecualizador
 
 Diez bandas de ±12 dB (las del ecualizador Dolby Atmos de Sony), que se arrastran sobre la curva y se oyen al instante.
-Perfiles: Plano, Edifier, Voz, Graves y Noche. Lo que se ajuste queda guardado
+Perfiles: Plano, Edifier, Edifier suave (sin realce de agudos), Voz, Graves y Noche. Lo que se ajuste queda guardado
 (al elegir un perfil se reemplaza).
 
 "Restablecer predeterminado" vuelve a la mejora activada, perfil Edifier y
