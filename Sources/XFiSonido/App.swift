@@ -13,8 +13,8 @@ struct Principal {
                 try motor.preparar()
                 print("Entradas:", motor.canales(kAudioObjectPropertyScopeInput))
                 print("Salidas:", motor.canales(kAudioObjectPropertyScopeOutput))
-                let mac = volumenDelMac(ignorando: motor.xfi)
-                print("Volumen del Mac:", mac.volumen.map { "\($0)" } ?? "sin control", "silencio:", mac.silencio)
+                let v = volumen(de: motor.virtual)
+                print("Volumen de XFi Sonido:", v.volumen, "silencio:", v.silencio)
                 motor.detener()
             } catch {
                 print(error)
@@ -49,8 +49,8 @@ private struct Icono: View {
 
     var body: some View {
         Image(systemName: modelo.activo ? "hifispeaker.fill" : "hifispeaker")
-        if modelo.activo && modelo.mandaLaApp {
-            Text(modelo.volumenPropio.silencio ? "0 %" : "\(Int((modelo.volumenPropio.nivel * 100).rounded())) %")
+        if modelo.activo {
+            Text("\(modelo.porcentaje) %")
         }
     }
 }
@@ -68,19 +68,28 @@ final class Modelo: ObservableObject {
     @Published var graves = guardado("graves", 0.5) { didSet { guardar("graves", graves) } }
     @Published var nivelMaximo = guardado("nivelMaximo", 1.0) { didSet { guardar("nivelMaximo", nivelMaximo) } }
 
-    /// El volumen propio se usa cuando la salida elegida no tiene control.
-    @Published var volumenPropio = VolumenPropio(nivel: guardado("volumen", 0.5))
-    @Published var mandaLaApp = false
-    @Published var faltaPermisoTeclas = false
+    /// El volumen que muestra la barra del Mac para XFi Sonido.
+    @Published var porcentaje = 0
+    /// El interruptor. Encendida, procesa mientras el Mac apunte a XFi Sonido.
+    @Published var habilitada = true
 
     private let motor = Motor()
-    private let teclas = TeclasVolumen()
     private let indicador = Indicador()
     private let perilla = LectorPerilla()
     private var reloj: Timer?
+    private var vigia: Timer?
     private var segundosSinSeñal = 0.0
     private var vueltas = 0
     private var picoReciente: Float = 0
+
+    /// Lo visto en la pasada anterior, para saber qué cambió. Los cambios que
+    /// hace la app se anotan aquí al hacerlos, así no parecen de la persona.
+    private var salidaVista: AudioObjectID?
+    private var avisosVistos: AudioObjectID?
+    private var habiaXFi = false
+    private var ultimaFueXFi = guardado("ultimaFueXFi", true) {
+        didSet { UserDefaults.standard.set(ultimaFueXFi, forKey: "ultimaFueXFi") }
+    }
 
     private static func guardado<T>(_ clave: String, _ porDefecto: T) -> T {
         UserDefaults.standard.object(forKey: clave) as? T ?? porDefecto
@@ -99,34 +108,111 @@ final class Modelo: ObservableObject {
         aplicar()
     }
 
-    private var vigia: Timer?
-    /// El interruptor. Encendida, sigue a la salida elegida en el Mac.
-    @Published var habilitada = true
-
-    /// Con la X-Fi elegida como salida se activa sola: sin la app sonaría al
-    /// máximo de la tarjeta y las teclas de volumen no harían nada.
     init() {
-        Task { @MainActor in revisarSalida() }
-        // El aviso llega al instante; el reloj cubre una tarjeta que tarda en aparecer.
-        var salida = direccion(kAudioHardwarePropertyDefaultOutputDevice)
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &salida, .main) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.revisarSalida() }
+        Task { @MainActor in arrancar() }
+        // Los avisos llegan al instante; el reloj cubre lo que tarde en aparecer.
+        for selector in [kAudioHardwarePropertyDefaultOutputDevice,
+                         kAudioHardwarePropertyDefaultSystemOutputDevice,
+                         kAudioHardwarePropertyDevices] {
+            var dir = direccion(selector)
+            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &dir, .main) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.revisar() }
+            }
         }
         vigia = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.revisarSalida() }
+            MainActor.assumeIsolated { self?.revisar() }
+        }
+        // Al despertar se rehace la captura: puede haber quedado detenida.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.detener("")
+                self?.revisar()
+            }
         }
     }
 
-    private func revisarSalida() {
+    private func arrancar() {
+        copiarVolumenGuardado()
+        habiaXFi = buscarXFi() != nil
+        salidaVista = salidaElegida()
+        avisosVistos = salidaDeAvisos()
+        cambiarSalidas(.arranque)
+        procesarSiCorresponde()
+    }
+
+    /// La primera vez con el driver, la barra parte donde estaba el volumen de la app.
+    private func copiarVolumenGuardado() {
+        guard !Self.guardado("volumenVirtualIniciado", false), let virtual = buscarSalidaVirtual() else { return }
+        fijarVolumen(Self.guardado("volumen", Float(0.25)), silencio: false, en: virtual)
+        UserDefaults.standard.set(true, forKey: "volumenVirtualIniciado")
+    }
+
+    private func revisar() {
+        copiarVolumenGuardado()
+        let hayXFi = buscarXFi() != nil
+        let salida = salidaElegida()
+        let avisos = salidaDeAvisos()
+        let cambioSalida = salida != salidaVista
+        let cambioAvisos = avisos != avisosVistos
+        let antes = habiaXFi
+        (salidaVista, avisosVistos, habiaXFi) = (salida, avisos, hayXFi)
+
+        if antes && !hayXFi {
+            // Si macOS cambió la salida al desenchufar, no fue una elección.
+            cambiarSalidas(.desconexion)
+        } else if !antes && hayXFi {
+            cambiarSalidas(.reconexion)
+        } else if cambioSalida || cambioAvisos {
+            if cambioSalida, let salida {
+                ultimaFueXFi = salida == buscarSalidaVirtual() || salida == buscarXFi()
+            }
+            cambiarSalidas(.cambioDeSalida)
+        }
+        procesarSiCorresponde()
+    }
+
+    private func cambiarSalidas(_ evento: Evento) {
+        let virtual = buscarSalidaVirtual()
         let tarjeta = buscarXFi()
-        let esLaSalida = tarjeta.map { salidaElegida() == $0 } ?? false
-        let procesar = debeProcesar(habilitada: habilitada, xfiEsLaSalida: esLaSalida)
-        if procesar && !activo { activar() }
-        if !procesar && activo { detener("") }
+        func clase(_ d: AudioObjectID?) -> Salida {
+            d != nil && d == virtual ? .virtual : d != nil && d == tarjeta ? .xfi : .otra
+        }
+        let cambio = decidirSalida(evento, Situacion(
+            habilitada: habilitada, salida: clase(salidaElegida()), avisos: clase(salidaDeAvisos()),
+            xfiConectada: tarjeta != nil, driverInstalado: virtual != nil, ultimaFueXFi: ultimaFueXFi))
+
+        func aparato(_ destino: Destino) -> AudioObjectID? {
+            switch destino {
+            case .virtual: virtual
+            case .parlantesDelMac: parlantesDelMac()
+            case .salidaPrincipal: salidaElegida()
+            }
+        }
+        if let destino = cambio.salida, let d = aparato(destino) {
+            registro.notice("salida → \(String(describing: destino), privacy: .public) (\(String(describing: evento), privacy: .public))")
+            fijarSalida(d)
+            salidaVista = d
+        }
+        if let destino = cambio.avisos, let d = aparato(destino) {
+            registro.notice("avisos → \(String(describing: destino), privacy: .public)")
+            fijarSalidaDeAvisos(d)
+            avisosVistos = d
+        }
+    }
+
+    private func procesarSiCorresponde() {
+        let virtual = buscarSalidaVirtual()
+        let tarjeta = buscarXFi()
+        let esLaSalida = virtual != nil && salidaElegida() == virtual
+        let debe = tarjeta != nil && debeProcesar(habilitada: habilitada, salidaEsLaVirtual: esLaSalida)
+        if activo && (!debe || !motor.vivo) { detener("") }
+        if debe && !activo { activar() }
         if !activo {
-            let motivo = !habilitada ? "Apagada"
+            let motivo = virtual == nil ? "Falta instalar el driver: ejecuta driver/instalar.sh"
+                : !habilitada ? "Apagada"
                 : tarjeta == nil ? "La X-Fi no está conectada"
-                : !esLaSalida ? "En espera: la salida del Mac es otra, y suena por ahí"
+                : !esLaSalida ? "En espera: para usar la X-Fi, elige la salida «XFi Sonido»"
                 : mensaje
             if mensaje != motivo { mensaje = motivo }
         }
@@ -134,20 +220,14 @@ final class Modelo: ObservableObject {
 
     func habilitar(_ valor: Bool) {
         habilitada = valor
-        revisarSalida()
+        cambiarSalidas(valor ? .encendido : .apagado)
+        procesarSiCorresponde()
     }
 
-    /// Pregunta antes de apagar o salir si la X-Fi va a quedar sonando sin control.
-    func confirmarSoltar() -> Bool {
-        guard debeAvisarAntesDeSoltar(activo: activo, xfiEsLaSalida: salidaElegida() == motor.xfi) else { return true }
-        let aviso = NSAlert()
-        aviso.alertStyle = .warning
-        aviso.messageText = "La X-Fi quedará sonando al máximo"
-        aviso.informativeText = "Sin XFi Sonido la tarjeta no tiene control de volumen. Baja la perilla de los parlantes o elige otra salida antes de continuar."
-        aviso.addButton(withTitle: "Cancelar")
-        aviso.addButton(withTitle: "Continuar")
-        NSApp.activate(ignoringOtherApps: true)
-        return aviso.runModal() == .alertSecondButtonReturn
+    /// Salir desde el panel: el sonido pasa a los parlantes del Mac.
+    func salir() {
+        habilitar(false)
+        NSApplication.shared.terminate(nil)
     }
 
     /// Vuelve los ajustes de sonido a como vienen. No toca el volumen.
@@ -164,9 +244,7 @@ final class Modelo: ObservableObject {
             motor.estado.withLock { $0.ajustes.volumen = 0 }
             try motor.iniciar()
             activo = true
-            teclas.alPulsar = { [weak self] tecla, presionada in self?.pulsar(tecla, presionada) ?? false }
-            teclas.iniciar(pedirPermiso: volumenDelMac(ignorando: motor.xfi).volumen == nil)
-            perilla.iniciar { [weak self] tecla in _ = self?.pulsar(tecla, true, paso: 1 / 32) }
+            perilla.iniciar { [weak self] tecla in self?.girar(tecla) }
             segundosSinSeñal = 0
             aplicar()
             reloj = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
@@ -180,7 +258,6 @@ final class Modelo: ObservableObject {
     private func detener(_ motivo: String) {
         reloj?.invalidate()
         reloj = nil
-        teclas.detener()
         perilla.detener()
         motor.detener()
         activo = false
@@ -188,8 +265,7 @@ final class Modelo: ObservableObject {
     }
 
     private func vigilar() {
-        guard buscarXFi() == motor.xfi else { return detener("Se desconectó la X-Fi") }
-        teclas.iniciar(pedirPermiso: false)   // por si el permiso se acaba de dar
+        guard buscarXFi() == motor.xfi else { return revisar() }
         motor.asegurarFrecuencia()
         aplicar()
         let pico = motor.estado.withLock { estado in
@@ -199,8 +275,8 @@ final class Modelo: ObservableObject {
         picoReciente = max(picoReciente, pico)
         vueltas += 1
         if vueltas % 20 == 0 {   // cada 2 segundos
-            let volumen = motor.estado.withLock { $0.ajustes.volumen }
-            registro.notice("entrada \(self.picoReciente, privacy: .public) ganancia \(volumen, privacy: .public) propio \(self.volumenPropio.nivel, privacy: .public)")
+            let ganancia = motor.estado.withLock { $0.ajustes.volumen }
+            registro.notice("entrada \(self.picoReciente, privacy: .public) ganancia \(ganancia, privacy: .public) barra \(self.porcentaje, privacy: .public)")
             picoReciente = 0
         }
         segundosSinSeñal = pico > 0 ? 0 : segundosSinSeñal + 0.1
@@ -209,34 +285,30 @@ final class Modelo: ObservableObject {
         if mensaje != nuevo { mensaje = nuevo }
     }
 
-    private func pulsar(_ tecla: Tecla, _ presionada: Bool, paso: Float = 1 / 16) -> Bool {
-        // Si la salida elegida tiene volumen propio, las teclas son de ella.
-        guard activo, volumenDelMac(ignorando: motor.xfi).volumen == nil else { return false }
-        if presionada {
-            registro.notice("tecla \(String(describing: tecla), privacy: .public)")
-            volumenPropio.pulsar(tecla, paso: paso)
-            UserDefaults.standard.set(volumenPropio.nivel, forKey: "volumen")
-            aplicar()
-            indicador.mostrar(nivel: volumenPropio.nivel, silencio: volumenPropio.silencio)
-        }
-        return true
+    /// La perilla de la tarjeta mueve la barra de volumen del Mac.
+    private func girar(_ tecla: Tecla) {
+        guard activo else { return }
+        let actual = volumen(de: motor.virtual)
+        var propio = VolumenPropio(nivel: actual.volumen)
+        propio.silencio = actual.silencio
+        propio.pulsar(tecla, paso: 1 / 32)
+        registro.notice("perilla \(String(describing: tecla), privacy: .public)")
+        fijarVolumen(propio.nivel, silencio: propio.silencio, en: motor.virtual)
+        aplicar()
+        indicador.mostrar(nivel: propio.nivel, silencio: propio.silencio)
     }
 
     private func aplicar() {
         guard activo else { return }
-        let mac = volumenDelMac(ignorando: motor.xfi)
+        let v = volumen(de: motor.virtual)
         var ajustes = Ajustes()
         ajustes.procesar = procesar
         ajustes.ecualizador = ecualizador
         ajustes.bandas = bandas
         ajustes.graves = Float(graves)
-        let sinControl = mac.volumen == nil
-        if mandaLaApp != sinControl { mandaLaApp = sinControl }
-        let falta = sinControl && !teclas.escuchando
-        if faltaPermisoTeclas != falta { faltaPermisoTeclas = falta }
-        ajustes.volumen = ganancia(volumenMac: mac.volumen ?? volumenPropio.nivel,
-                                   silencio: sinControl ? volumenPropio.silencio : mac.silencio,
-                                   nivelMaximo: Float(nivelMaximo))
+        ajustes.volumen = ganancia(volumenMac: v.volumen, silencio: v.silencio, nivelMaximo: Float(nivelMaximo))
+        let nuevo = v.silencio ? 0 : Int((v.volumen * 100).rounded())
+        if porcentaje != nuevo { porcentaje = nuevo }
         let nuevos = ajustes
         motor.estado.withLock { $0.ajustes = nuevos }
     }
@@ -248,19 +320,12 @@ struct Panel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Toggle("Usar XFi Sonido con la X-Fi", isOn: Binding(get: { modelo.habilitada }, set: { if $0 || modelo.confirmarSoltar() { modelo.habilitar($0) } }))
+            Toggle("Usar XFi Sonido con la X-Fi", isOn: Binding(get: { modelo.habilitada }, set: { modelo.habilitar($0) }))
                 .toggleStyle(.switch)
             Text(modelo.mensaje).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if modelo.activo && modelo.mandaLaApp {
-                if modelo.faltaPermisoTeclas {
-                    Text("Para usar las teclas de volumen, activa XFi Sonido en Ajustes → Privacidad y seguridad → Accesibilidad.")
-                        .font(.caption).foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text(modelo.volumenPropio.silencio ? "Volumen: silencio"
-                         : "Volumen: \(Int((modelo.volumenPropio.nivel * 100).rounded())) %")
-                }
+            if modelo.activo {
+                Text("Volumen: \(modelo.porcentaje) %")
             }
             Divider()
             Toggle("Mejorar el sonido (apágalo para comparar)", isOn: $modelo.procesar)
@@ -287,7 +352,7 @@ struct Panel: View {
             HStack {
                 Button("Restablecer predeterminado") { modelo.restablecer() }
                 Spacer()
-                Button("Salir") { if modelo.confirmarSoltar() { NSApplication.shared.terminate(nil) } }
+                Button("Salir") { modelo.salir() }
             }
             Firma()
         }

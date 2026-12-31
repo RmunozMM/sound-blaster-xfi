@@ -3,37 +3,41 @@
 App de barra de menú que toma el sonido del Mac, lo mejora y lo envía a una
 Sound Blaster X-Fi Surround 5.1 USB, pensada para unos Edifier R1000T4.
 
+Instalar (la primera vez, clonando con `--recurse-submodules`):
+
+    ./driver/construir.sh
+    ./driver/instalar.sh          # pide la clave y reinicia el audio del Mac
     ./crear-app.sh instalar
     open "/Applications/XFi Sonido.app"
 
+Quitar el driver: `./driver/desinstalar.sh`.
+
 ## Uso
 
-Al abrirla aparece una ventana con el arranque al iniciar sesión y los permisos;
-el sonido se ajusta desde el ícono de la barra de menú. Si ya está en marcha, abrirla otra vez trae esa ventana.
-
-Si al abrirla la X-Fi es la salida elegida en el Mac, se activa sola.
+El driver agrega al Mac la salida **XFi Sonido**, con su barra y sus teclas de
+volumen. La app toma lo que va a esa salida, lo mejora y lo envía a la X-Fi.
+La primera vez macOS pide permiso para capturar el audio del sistema.
 
 1. Cable de 3,5 mm a RCA: salida frontal de la X-Fi a una entrada de los parlantes.
 2. Perillas de graves y agudos al centro y volumen de los parlantes bajo.
-3. Ícono del parlante en la barra de menú → "Enviar el sonido a la X-Fi".
-4. La primera vez macOS pide permiso para capturar el audio del sistema.
+3. Elige **XFi Sonido** como salida. Activa «Abrir al iniciar sesión».
 
-La app actúa solo mientras la X-Fi es la salida elegida en el Mac. Si eliges
-otra (AirPods, monitor), suelta el audio y suena por ahí; al volver a la X-Fi,
-lo retoma.
+Qué hace la app con las salidas mientras está encendida:
 
-Teclas de volumen: la X-Fi no tiene control propio, así que la app se queda con
-las teclas y lleva su volumen; para eso pide permiso de Accesibilidad.
-"Nivel máximo" es el tope en ambos casos.
+- Si eliges la X-Fi directa (o macOS la elige al enchufarla), cambia a XFi Sonido.
+- Con AirPods, un monitor u otra salida, no interviene.
+- Si desenchufas la X-Fi, apagas el interruptor o sales, pasa a los parlantes del Mac.
+- Los avisos del sistema no se dejan apuntando a la X-Fi.
 
-Ojo: con la X-Fi como salida, al salir de la app el sonido queda al máximo de
-la tarjeta. Por eso avisa antes de apagarse o salir; baja primero la perilla de
-los parlantes. El aviso no cubre un cierre forzado.
+La perilla de la X-Fi sube, baja y silencia la barra de volumen de XFi Sonido
+(la app la lee con el mismo pedido USB que usa Linux). "Nivel máximo" es el tope.
 
-La perilla de la X-Fi también sube, baja y silencia ese volumen propio (la app
-la lee con el mismo pedido USB que usa Linux). Solo funciona con la app activa.
+Si la app se cierra, XFi Sonido queda en silencio.
 
-Al apagar el interruptor o salir, el Mac vuelve a sonar como antes.
+**Límite conocido:** la X-Fi sigue sonando al máximo si una app la elige
+directamente, o si macOS la deja como salida cuando XFi Sonido no está abierta.
+
+El driver usa [libASPL](https://github.com/gavv/libASPL) (MIT).
 
 ## Ecualizador
 

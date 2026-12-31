@@ -1,4 +1,3 @@
-import ApplicationServices
 import Combine
 import ServiceManagement
 import SwiftUI
@@ -7,7 +6,6 @@ import SwiftUI
 /// ajusta en el panel de la barra de menú, para no tener dos iguales a la vez.
 struct Configuracion: View {
     @State private var inicio = SMAppService.mainApp.status
-    @State private var accesibilidad = AXIsProcessTrusted()
     @State private var error: String?
     private let refresco = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -22,16 +20,11 @@ struct Configuracion: View {
                         SMAppService.openSystemSettingsLoginItems()
                     }
                 }
+                Text("Conviene tenerlo activado: sin la app, la salida «XFi Sonido» queda en silencio.")
+                    .font(.caption).foregroundStyle(.secondary)
                 if let error { Text(error).font(.caption).foregroundStyle(.red) }
 
                 Text("Permisos").font(.headline).padding(.top, 6)
-                HStack {
-                    Label(accesibilidad ? "Accesibilidad concedida (teclas de volumen)" : "Falta Accesibilidad (teclas de volumen)",
-                          systemImage: accesibilidad ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(accesibilidad ? Color.green : Color.orange)
-                    Spacer()
-                    if !accesibilidad { Button("Abrir") { abrirPrivacidad("Privacy_Accessibility") } }
-                }
                 HStack {
                     Text("Grabación de audio del sistema: si no suena, revísalo aquí.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -51,7 +44,6 @@ struct Configuracion: View {
         .frame(width: 400)
         .onReceive(refresco) { _ in
             inicio = SMAppService.mainApp.status
-            accesibilidad = AXIsProcessTrusted()
         }
     }
 
