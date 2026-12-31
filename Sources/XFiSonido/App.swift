@@ -176,9 +176,9 @@ final class Modelo: ObservableObject {
             picoReciente = 0
         }
         segundosSinSeñal = pico > 0 ? 0 : segundosSinSeñal + 0.1
-        mensaje = segundosSinSeñal < 5
-            ? "Sonando por la X-Fi"
-            : "Sin señal. Si hay algo reproduciéndose, revisa el permiso de grabación de audio del sistema."
+        let nuevo = mensajeDeEstado(segundosSinSenal: segundosSinSeñal,
+                                    otrosReproducen: segundosSinSeñal >= 5 && otrosEstanReproduciendo())
+        if mensaje != nuevo { mensaje = nuevo }
     }
 
     private func pulsar(_ tecla: Tecla, _ presionada: Bool, paso: Float = 1 / 16) -> Bool {
@@ -216,7 +216,6 @@ final class Modelo: ObservableObject {
 
 struct Panel: View {
     @ObservedObject var modelo: Modelo
-    var enVentana = false
     var abrirConfiguracion: () -> Void = {}
 
     var body: some View {
@@ -256,19 +255,23 @@ struct Panel: View {
             Text("Nivel máximo")
             Slider(value: $modelo.nivelMaximo, in: 0...1)
             Divider()
-            if !enVentana {
-                Button("Configuración…", action: abrirConfiguracion)
-            }
+            Button("Configuración…", action: abrirConfiguracion)
             HStack {
                 Button("Restablecer predeterminado") { modelo.restablecer() }
                 Spacer()
                 Button("Salir") { NSApplication.shared.terminate(nil) }
             }
-            Text("Versión \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") · Powered by RMunozM")
-                .font(.caption2).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity)
+            Firma()
         }
         .padding(14)
         .frame(width: 400)
+    }
+}
+
+struct Firma: View {
+    var body: some View {
+        Text("Versión \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") · Powered by RMunozM")
+            .font(.caption2).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
     }
 }

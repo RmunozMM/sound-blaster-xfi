@@ -3,9 +3,9 @@ import Combine
 import ServiceManagement
 import SwiftUI
 
-/// La ventana que aparece al abrir la app: arranque, permisos y todo el sonido.
+/// La ventana que aparece al abrir la app: arranque y permisos. El sonido se
+/// ajusta en el panel de la barra de menú, para no tener dos iguales a la vez.
 struct Configuracion: View {
-    @ObservedObject var modelo: Modelo
     @State private var inicio = SMAppService.mainApp.status
     @State private var accesibilidad = AXIsProcessTrusted()
     @State private var error: String?
@@ -41,7 +41,12 @@ struct Configuracion: View {
             }
             .padding(14)
             Divider()
-            Panel(modelo: modelo, enVentana: true)
+            VStack(spacing: 8) {
+                Text("El sonido se ajusta desde el parlante de la barra de menú.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Firma()
+            }
+            .padding(14)
         }
         .frame(width: 400)
         .onReceive(refresco) { _ in
@@ -93,8 +98,10 @@ final class Delegado: NSObject, NSApplicationDelegate {
     }
 
     func mostrarConfiguracion() {
+        // El panel del menú no se cierra solo y quedaría encima.
+        for otra in NSApp.windows where otra.className.contains("MenuBarExtra") { otra.close() }
         if ventana == nil {
-            let nueva = NSWindow(contentViewController: NSHostingController(rootView: Configuracion(modelo: modelo)))
+            let nueva = NSWindow(contentViewController: NSHostingController(rootView: Configuracion()))
             nueva.title = "XFi Sonido"
             nueva.styleMask = [.titled, .closable, .miniaturizable]
             nueva.isReleasedWhenClosed = false

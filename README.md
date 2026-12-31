@@ -8,8 +8,8 @@ Sound Blaster X-Fi Surround 5.1 USB, pensada para unos Edifier R1000T4.
 
 ## Uso
 
-Al abrirla aparece una ventana con el arranque al iniciar sesión, los permisos y
-los controles de sonido. Si ya está en marcha, abrirla otra vez trae esa ventana.
+Al abrirla aparece una ventana con el arranque al iniciar sesión y los permisos;
+el sonido se ajusta desde el ícono de la barra de menú. Si ya está en marcha, abrirla otra vez trae esa ventana.
 
 Si al abrirla la X-Fi es la salida elegida en el Mac, se activa sola.
 

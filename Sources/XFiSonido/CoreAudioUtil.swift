@@ -64,6 +64,23 @@ func salidaElegida() -> AudioObjectID? {
          inicial: AudioObjectID(0))
 }
 
+/// Si alguna otra app está enviando audio ahora.
+func otrosEstanReproduciendo() -> Bool {
+    var dir = direccion(kAudioHardwarePropertyProcessObjectList)
+    let sistema = AudioObjectID(kAudioObjectSystemObject)
+    var tamaño: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(sistema, &dir, 0, nil, &tamaño) == noErr else { return false }
+    var procesos = [AudioObjectID](repeating: 0, count: Int(tamaño) / MemoryLayout<AudioObjectID>.size)
+    let estado = procesos.withUnsafeMutableBytes {
+        AudioObjectGetPropertyData(sistema, &dir, 0, nil, &tamaño, $0.baseAddress!)
+    }
+    guard estado == noErr else { return false }
+    return procesos.contains {
+        leer($0, kAudioProcessPropertyIsRunningOutput, inicial: UInt32(0)) == 1
+            && leer($0, kAudioProcessPropertyPID, inicial: pid_t(0)) != getpid()
+    }
+}
+
 /// Volumen y silencio de la salida elegida en el Mac, que es lo que mueven las teclas.
 func volumenDelMac(ignorando xfi: AudioObjectID) -> (volumen: Float?, silencio: Bool) {
     guard let salida = salidaElegida(), salida != xfi else { return (nil, false) }
