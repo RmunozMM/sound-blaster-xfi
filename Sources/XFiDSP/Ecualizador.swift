@@ -4,7 +4,7 @@ import Foundation
 public typealias Bandas = SIMD16<Float>
 
 public enum Perfil: String, CaseIterable, Sendable {
-    case plano = "Plano", edifier = "Edifier", voz = "Voz", graves = "Graves", noche = "Noche"
+    case plano = "Plano", edifier = "Edifier", edifierSuave = "Edifier suave", voz = "Voz", graves = "Graves", noche = "Noche"
 
     /// Las diez del ecualizador Dolby Atmos de los teléfonos Sony
     /// (sony.com/electronics/support/articles/00241283).
@@ -15,6 +15,7 @@ public enum Perfil: String, CaseIterable, Sendable {
         let db: [Float] = switch self {
         case .plano: []
         case .edifier: [1, 1, -2, -1, 0, 0, 0, 1, 2, 3]
+        case .edifierSuave: [1, 1, -2, -1, 0, 0, 0, 0, 0, 0]
         case .voz: [-3, -2, 0, 1, 2, 3, 2, 1, 0, 0]
         case .graves: [4, 4, -1, -1, 0, 0, 0, 0, 1, 2]
         case .noche: [-2, 0, 0, 0, 1, 1, 0, 0, -1, -2]

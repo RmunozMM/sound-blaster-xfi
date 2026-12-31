@@ -15,7 +15,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>cl.rmunoz.xfisonido</string>
   <key>CFBundleExecutable</key><string>XFiSonido</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.6</string>
+  <key>CFBundleShortVersionString</key><string>1.7</string>
   <key>LSMinimumSystemVersion</key><string>14.4</string>
   <key>LSUIElement</key><true/>
   <key>NSAudioCaptureUsageDescription</key>

@@ -58,3 +58,10 @@ private let banda840 = 3
     b[1] = 6
     #expect(curva(b, en: 125, fs: fs) > 2)
 }
+
+@Test func edifierSuaveEsElMismoSinRealceDeAgudos() {
+    let base = Perfil.edifier.bandas, suave = Perfil.edifierSuave.bandas
+    for i in 0..<7 { #expect(suave[i] == base[i]) }
+    for i in 7..<10 { #expect(suave[i] == 0) }
+    #expect(Perfil.edifierSuave.rawValue == "Edifier suave")
+}
