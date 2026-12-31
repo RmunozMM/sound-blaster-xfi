@@ -81,11 +81,60 @@ func otrosEstanReproduciendo() -> Bool {
     }
 }
 
-/// Volumen y silencio de la salida elegida en el Mac, que es lo que mueven las teclas.
-func volumenDelMac(ignorando xfi: AudioObjectID) -> (volumen: Float?, silencio: Bool) {
-    guard let salida = salidaElegida(), salida != xfi else { return (nil, false) }
-    let volumen = leer(salida, kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-                       kAudioObjectPropertyScopeOutput, inicial: Float32(0))
-    let silencio = leer(salida, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, inicial: UInt32(0))
-    return (volumen, silencio == 1)
+// MARK: - Salidas del Mac
+
+let uidVirtual = "cl.rmunoz.xfisonido.salida"
+private let sistemaDeAudio = AudioObjectID(kAudioObjectSystemObject)
+
+/// La salida «XFi Sonido» que instala el driver.
+func buscarSalidaVirtual() -> AudioObjectID? {
+    dispositivos().first { leerTexto($0, kAudioDevicePropertyDeviceUID) == uidVirtual }
+}
+
+private func tieneSalida(_ d: AudioObjectID) -> Bool {
+    var dir = direccion(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput)
+    var tamaño: UInt32 = 0
+    return AudioObjectGetPropertyDataSize(d, &dir, 0, nil, &tamaño) == noErr && tamaño > 0
+}
+
+func parlantesDelMac() -> AudioObjectID? {
+    dispositivos().first {
+        leer($0, kAudioDevicePropertyTransportType, inicial: UInt32(0)) == kAudioDeviceTransportTypeBuiltIn
+            && tieneSalida($0)
+    }
+}
+
+private func fijar<T: BitwiseCopyable>(_ objeto: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                                       _ ambito: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal,
+                                       _ valor: T) {
+    var dir = direccion(selector, ambito)
+    var copia = valor
+    _ = withUnsafePointer(to: &copia) {
+        AudioObjectSetPropertyData(objeto, &dir, 0, nil, UInt32(MemoryLayout<T>.size), $0)
+    }
+}
+
+func fijarSalida(_ d: AudioObjectID) {
+    fijar(sistemaDeAudio, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, d)
+}
+
+/// Por donde suenan los avisos del sistema, que se eligen aparte.
+func salidaDeAvisos() -> AudioObjectID? {
+    leer(sistemaDeAudio, kAudioHardwarePropertyDefaultSystemOutputDevice, inicial: AudioObjectID(0))
+}
+
+func fijarSalidaDeAvisos(_ d: AudioObjectID) {
+    fijar(sistemaDeAudio, kAudioHardwarePropertyDefaultSystemOutputDevice, kAudioObjectPropertyScopeGlobal, d)
+}
+
+func volumen(de d: AudioObjectID) -> (volumen: Float, silencio: Bool) {
+    let v = leer(d, kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                 kAudioObjectPropertyScopeOutput, inicial: Float32(0)) ?? 0
+    let mudo = leer(d, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, inicial: UInt32(0)) ?? 0
+    return (v, mudo == 1)
+}
+
+func fijarVolumen(_ v: Float, silencio: Bool, en d: AudioObjectID) {
+    fijar(d, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput, Float32(v))
+    fijar(d, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, UInt32(silencio ? 1 : 0))
 }

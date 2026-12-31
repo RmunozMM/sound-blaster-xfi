@@ -8,8 +8,3 @@ import Testing
     #expect(l == 0 && r == 0)
 }
 
-@Test func avisaSoloSiLaXFiQuedariaSonandoDirecto() {
-    #expect(debeAvisarAntesDeSoltar(activo: true, xfiEsLaSalida: true))
-    #expect(!debeAvisarAntesDeSoltar(activo: false, xfiEsLaSalida: true))
-    #expect(!debeAvisarAntesDeSoltar(activo: true, xfiEsLaSalida: false))
-}

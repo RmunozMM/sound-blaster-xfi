@@ -1,18 +1,6 @@
 public enum Tecla: Sendable { case subir, bajar, silencio }
 
-/// Interpreta el `data1` de un evento de tecla multimedia de macOS.
-public func leerTecla(data1: Int) -> (tecla: Tecla, presionada: Bool)? {
-    let tecla: Tecla
-    switch (data1 & 0xFFFF0000) >> 16 {
-    case 0: tecla = .subir
-    case 1: tecla = .bajar
-    case 7: tecla = .silencio
-    default: return nil
-    }
-    return (tecla, (data1 & 0xFF00) >> 8 == 0x0A)
-}
-
-/// El volumen que lleva la app cuando la salida elegida no tiene uno.
+/// Cómo cambia el volumen de XFi Sonido al girar la perilla de la tarjeta.
 public struct VolumenPropio: Sendable {
     public var nivel: Float
     public var silencio = false

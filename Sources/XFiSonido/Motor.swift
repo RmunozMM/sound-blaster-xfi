@@ -2,14 +2,14 @@ import CoreAudio
 import os
 import XFiDSP
 
-/// Toma todo el sonido del Mac (salvo el propio), lo procesa y lo envía a la X-Fi.
-/// Mientras está activo, las otras salidas quedan calladas; al detenerlo o cerrar
-/// la app, el Mac vuelve solo a como estaba.
+/// Toma lo que el Mac envía a «XFi Sonido», lo procesa y lo manda a la X-Fi.
+/// Si la app se cierra, ese audio se queda en la salida virtual: hay silencio.
 final class Motor {
     struct Estado { var ajustes = Ajustes.deArranque; var pico: Float = 0 }
 
     let estado = OSAllocatedUnfairLock(initialState: Estado())
     private(set) var xfi = AudioObjectID(0)
+    private(set) var virtual = AudioObjectID(0)
     private var captura = AudioObjectID(0)
     private var agregado = AudioObjectID(0)
     private var proceso: AudioDeviceIOProcID?
@@ -19,9 +19,13 @@ final class Motor {
         guard let tarjeta = buscarXFi(), let uid = leerTexto(tarjeta, kAudioDevicePropertyDeviceUID) else {
             throw ErrorAudio(description: "No encuentro la X-Fi. ¿Está conectada?")
         }
+        guard let salida = buscarSalidaVirtual() else {
+            throw ErrorAudio(description: "Falta instalar el driver: ejecuta driver/instalar.sh")
+        }
         xfi = tarjeta
+        virtual = salida
 
-        // Sin excluirnos, capturaríamos nuestra propia salida y se realimentaría.
+        // Sin excluirnos podríamos capturar nuestra propia salida.
         var dir = direccion(kAudioHardwarePropertyTranslatePIDToProcessObject)
         var pid = getpid()
         var propio = AudioObjectID(kAudioObjectUnknown)
@@ -31,14 +35,15 @@ final class Motor {
                     "Identificar la app")
         guard propio != kAudioObjectUnknown else { throw ErrorAudio(description: "No pude identificar la app") }
 
-        let descripcion = CATapDescription(stereoGlobalTapButExcludeProcesses: [propio])
+        let descripcion = CATapDescription(__excludingProcesses: [NSNumber(value: propio)],
+                                           andDeviceUID: uidVirtual, withStream: 0)
         descripcion.name = "XFi Sonido"
         descripcion.isPrivate = true
-        descripcion.muteBehavior = .mutedWhenTapped
+        descripcion.muteBehavior = .unmuted
         try revisar(AudioHardwareCreateProcessTap(descripcion, &captura), "Capturar el audio del Mac")
 
         let combinado: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "XFi Sonido",
+            kAudioAggregateDeviceNameKey: "XFi Sonido (interno)",
             kAudioAggregateDeviceUIDKey: "cl.rmunoz.xfisonido.\(UUID().uuidString)",
             kAudioAggregateDeviceMainSubDeviceKey: uid,
             kAudioAggregateDeviceIsPrivateKey: true,
@@ -55,6 +60,13 @@ final class Motor {
         try revisar(AudioObjectSetPropertyData(agregado, &dirFrecuencia, 0, nil,
                                                UInt32(MemoryLayout<Float64>.size), &frecuencia),
                     "Fijar 48 kHz")
+    }
+
+    /// Falso si el sistema de audio se reinició o cambió algún aparato bajo el motor.
+    var vivo: Bool {
+        agregado != 0
+            && leer(agregado, kAudioObjectPropertyClass, inicial: AudioClassID(0)) == kAudioAggregateDeviceClassID
+            && buscarXFi() == xfi && buscarSalidaVirtual() == virtual
     }
 
     /// Canales de cada bloque de entrada y de salida del dispositivo combinado.
