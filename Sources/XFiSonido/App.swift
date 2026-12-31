@@ -100,26 +100,41 @@ final class Modelo: ObservableObject {
     }
 
     private var vigia: Timer?
-    private var apagadaAMano = false
+    /// El interruptor. Encendida, sigue a la salida elegida en el Mac.
+    @Published var habilitada = true
 
-    /// Con la X-Fi elegida como salida, se activa sola: sin la app sonaría al
+    /// Con la X-Fi elegida como salida se activa sola: sin la app sonaría al
     /// máximo de la tarjeta y las teclas de volumen no harían nada.
     init() {
         Task { @MainActor in revisarSalida() }
+        // El aviso llega al instante; el reloj cubre una tarjeta que tarda en aparecer.
+        var salida = direccion(kAudioHardwarePropertyDefaultOutputDevice)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &salida, .main) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.revisarSalida() }
+        }
         vigia = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.revisarSalida() }
         }
     }
 
     private func revisarSalida() {
-        let esLaSalida = buscarXFi().map { salidaElegida() == $0 } ?? false
-        if debeActivarse(activa: activo, apagadaAMano: apagadaAMano, xfiEsLaSalida: esLaSalida) { alternar() }
+        let tarjeta = buscarXFi()
+        let esLaSalida = tarjeta.map { salidaElegida() == $0 } ?? false
+        let procesar = debeProcesar(habilitada: habilitada, xfiEsLaSalida: esLaSalida)
+        if procesar && !activo { activar() }
+        if !procesar && activo { detener("") }
+        if !activo {
+            let motivo = !habilitada ? "Apagada"
+                : tarjeta == nil ? "La X-Fi no está conectada"
+                : !esLaSalida ? "En espera: la salida del Mac es otra, y suena por ahí"
+                : mensaje
+            if mensaje != motivo { mensaje = motivo }
+        }
     }
 
-    /// El interruptor: si se apaga a mano, no se vuelve a encender sola.
-    func alternarAMano() {
-        apagadaAMano = activo
-        alternar()
+    func habilitar(_ valor: Bool) {
+        habilitada = valor
+        revisarSalida()
     }
 
     /// Vuelve los ajustes de sonido a como vienen. No toca el volumen.
@@ -130,8 +145,7 @@ final class Modelo: ObservableObject {
         graves = 0.5
     }
 
-    func alternar() {
-        if activo { detener("Detenido"); return }
+    private func activar() {
         do {
             // Los ajustes van antes de arrancar, para no sonar un instante al máximo.
             motor.estado.withLock { $0.ajustes.volumen = 0 }
@@ -220,7 +234,7 @@ struct Panel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Toggle("Enviar el sonido a la X-Fi", isOn: Binding(get: { modelo.activo }, set: { _ in modelo.alternarAMano() }))
+            Toggle("Usar XFi Sonido con la X-Fi", isOn: Binding(get: { modelo.habilitada }, set: { modelo.habilitar($0) }))
                 .toggleStyle(.switch)
             Text(modelo.mensaje).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

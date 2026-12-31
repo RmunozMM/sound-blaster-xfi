@@ -18,9 +18,12 @@ Si al abrirla la X-Fi es la salida elegida en el Mac, se activa sola.
 3. Ícono del parlante en la barra de menú → "Enviar el sonido a la X-Fi".
 4. La primera vez macOS pide permiso para capturar el audio del sistema.
 
-Teclas de volumen: si la salida elegida en el Mac tiene control de volumen,
-la app la copia. Si no lo tiene (la X-Fi, un monitor), la app se queda con las
-teclas y lleva su propio volumen; para eso pide permiso de Accesibilidad.
+La app actúa solo mientras la X-Fi es la salida elegida en el Mac. Si eliges
+otra (AirPods, monitor), suelta el audio y suena por ahí; al volver a la X-Fi,
+lo retoma.
+
+Teclas de volumen: la X-Fi no tiene control propio, así que la app se queda con
+las teclas y lleva su volumen; para eso pide permiso de Accesibilidad.
 "Nivel máximo" es el tope en ambos casos.
 
 Ojo: con la X-Fi como salida, al salir de la app el sonido queda al máximo de
