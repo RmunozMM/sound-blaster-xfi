@@ -3,3 +3,6 @@
 public func debeProcesar(habilitada: Bool, xfiEsLaSalida: Bool) -> Bool {
     habilitada && xfiEsLaSalida
 }
+
+/// Sin la app, la X-Fi suena a tope: conviene avisar si va a seguir siendo la salida.
+public func debeAvisarAntesDeSoltar(activo: Bool, xfiEsLaSalida: Bool) -> Bool { activo && xfiEsLaSalida }
