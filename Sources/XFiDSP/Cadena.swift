@@ -8,6 +8,12 @@ public struct Ajustes: Equatable, Sendable {
     public var ecualizador = true
     public var bandas = Perfil.edifier.bandas
     public init() {}
+    /// Lo que usa el motor hasta recibir el volumen verdadero: silencio.
+    public static var deArranque: Ajustes {
+        var a = Ajustes()
+        a.volumen = 0
+        return a
+    }
 }
 
 /// Procesado estéreo para parlantes pequeños. Trabaja muestra a muestra y no

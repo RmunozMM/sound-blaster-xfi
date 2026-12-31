@@ -6,7 +6,7 @@ import XFiDSP
 /// Mientras está activo, las otras salidas quedan calladas; al detenerlo o cerrar
 /// la app, el Mac vuelve solo a como estaba.
 final class Motor {
-    struct Estado { var ajustes = Ajustes(); var pico: Float = 0 }
+    struct Estado { var ajustes = Ajustes.deArranque; var pico: Float = 0 }
 
     let estado = OSAllocatedUnfairLock(initialState: Estado())
     private(set) var xfi = AudioObjectID(0)
@@ -73,6 +73,7 @@ final class Motor {
         do {
             try preparar()
             var cadena = Cadena(frecuenciaMuestreo: 48_000)
+            cadena.ajustes = .deArranque
             let estado = self.estado
             try revisar(AudioDeviceCreateIOProcIDWithBlock(&proceso, agregado, nil) { _, entrada, _, salida, _ in
                 let entradas = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: entrada))
@@ -105,6 +106,16 @@ final class Motor {
             detener()
             throw error
         }
+    }
+
+    /// Los filtros se calculan para 48 kHz: si alguien cambia la frecuencia, se repone.
+    func asegurarFrecuencia() {
+        guard agregado != 0,
+              let actual = leer(agregado, kAudioDevicePropertyNominalSampleRate, inicial: Float64(0)),
+              actual != 48_000 else { return }
+        var dir = direccion(kAudioDevicePropertyNominalSampleRate)
+        var frecuencia = Float64(48_000)
+        AudioObjectSetPropertyData(agregado, &dir, 0, nil, UInt32(MemoryLayout<Float64>.size), &frecuencia)
     }
 
     func detener() {

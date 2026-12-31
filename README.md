@@ -27,7 +27,8 @@ las teclas y lleva su volumen; para eso pide permiso de Accesibilidad.
 "Nivel máximo" es el tope en ambos casos.
 
 Ojo: con la X-Fi como salida, al salir de la app el sonido queda al máximo de
-la tarjeta. Baja primero la perilla de los parlantes.
+la tarjeta. Por eso avisa antes de apagarse o salir; baja primero la perilla de
+los parlantes. El aviso no cubre un cierre forzado.
 
 La perilla de la X-Fi también sube, baja y silencia ese volumen propio (la app
 la lee con el mismo pedido USB que usa Linux). Solo funciona con la app activa.

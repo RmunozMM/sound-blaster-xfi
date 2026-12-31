@@ -137,6 +137,19 @@ final class Modelo: ObservableObject {
         revisarSalida()
     }
 
+    /// Pregunta antes de apagar o salir si la X-Fi va a quedar sonando sin control.
+    func confirmarSoltar() -> Bool {
+        guard debeAvisarAntesDeSoltar(activo: activo, xfiEsLaSalida: salidaElegida() == motor.xfi) else { return true }
+        let aviso = NSAlert()
+        aviso.alertStyle = .warning
+        aviso.messageText = "La X-Fi quedará sonando al máximo"
+        aviso.informativeText = "Sin XFi Sonido la tarjeta no tiene control de volumen. Baja la perilla de los parlantes o elige otra salida antes de continuar."
+        aviso.addButton(withTitle: "Cancelar")
+        aviso.addButton(withTitle: "Continuar")
+        NSApp.activate(ignoringOtherApps: true)
+        return aviso.runModal() == .alertSecondButtonReturn
+    }
+
     /// Vuelve los ajustes de sonido a como vienen. No toca el volumen.
     func restablecer() {
         procesar = true
@@ -177,6 +190,7 @@ final class Modelo: ObservableObject {
     private func vigilar() {
         guard buscarXFi() == motor.xfi else { return detener("Se desconectó la X-Fi") }
         teclas.iniciar(pedirPermiso: false)   // por si el permiso se acaba de dar
+        motor.asegurarFrecuencia()
         aplicar()
         let pico = motor.estado.withLock { estado in
             defer { estado.pico = 0 }
@@ -234,7 +248,7 @@ struct Panel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Toggle("Usar XFi Sonido con la X-Fi", isOn: Binding(get: { modelo.habilitada }, set: { modelo.habilitar($0) }))
+            Toggle("Usar XFi Sonido con la X-Fi", isOn: Binding(get: { modelo.habilitada }, set: { if $0 || modelo.confirmarSoltar() { modelo.habilitar($0) } }))
                 .toggleStyle(.switch)
             Text(modelo.mensaje).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -273,7 +287,7 @@ struct Panel: View {
             HStack {
                 Button("Restablecer predeterminado") { modelo.restablecer() }
                 Spacer()
-                Button("Salir") { NSApplication.shared.terminate(nil) }
+                Button("Salir") { if modelo.confirmarSoltar() { NSApplication.shared.terminate(nil) } }
             }
             Firma()
         }
