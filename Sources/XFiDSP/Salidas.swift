@@ -38,6 +38,10 @@ public func decidirSalida(_ evento: Evento, _ s: Situacion) -> Cambio {
     guard s.driverInstalado else { return Cambio() }
     var cambio = Cambio()
     let puedeTomarla = s.habilitada && s.xfiConectada && s.salida != .virtual
+    // Sin la tarjeta, XFi Sonido no suena: mejor los parlantes del Mac.
+    if s.habilitada && !s.xfiConectada && s.salida == .virtual && evento != .apagado {
+        cambio.salida = .parlantesDelMac
+    }
     switch evento {
     case .arranque, .reconexion:
         if puedeTomarla && (s.salida == .xfi || s.ultimaFueXFi) { cambio.salida = .virtual }
@@ -51,6 +55,11 @@ public func decidirSalida(_ evento: Evento, _ s: Situacion) -> Cambio {
     guard s.habilitada || evento == .apagado else { return cambio }
     let quedaEnLaVirtual = cambio.salida == .virtual || (cambio.salida == nil && s.salida == .virtual)
     if quedaEnLaVirtual && s.avisos == .xfi { cambio.avisos = .virtual }
-    if !quedaEnLaVirtual && s.avisos == .virtual { cambio.avisos = .salidaPrincipal }
+    if !quedaEnLaVirtual && s.avisos != .otra { cambio.avisos = .salidaPrincipal }
     return cambio
+}
+
+/// Al abrir: si con la app cerrada se eligió otra salida, se respeta.
+public func ultimaTrasAbrir(previa: Bool, salida: Salida, cambioConLaAppCerrada: Bool) -> Bool {
+    cambioConLaAppCerrada ? salida != .otra : previa
 }

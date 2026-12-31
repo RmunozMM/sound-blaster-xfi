@@ -87,6 +87,12 @@ final class Modelo: ObservableObject {
     private var salidaVista: AudioObjectID?
     private var avisosVistos: AudioObjectID?
     private var habiaXFi = false
+    /// Cambios pedidos que el sistema aún no refleja.
+    private var salidaPendiente: (id: AudioObjectID, hasta: TimeInterval)?
+    private var avisosPendientes: (id: AudioObjectID, hasta: TimeInterval)?
+    /// El aparato virtual al que ya se le repuso el volumen.
+    private var virtualRepuesto: AudioObjectID?
+    private var reintentarDesde: TimeInterval = 0
     private var ultimaFueXFi = guardado("ultimaFueXFi", true) {
         didSet { UserDefaults.standard.set(ultimaFueXFi, forKey: "ultimaFueXFi") }
     }
@@ -110,15 +116,7 @@ final class Modelo: ObservableObject {
 
     init() {
         Task { @MainActor in arrancar() }
-        // Los avisos llegan al instante; el reloj cubre lo que tarde en aparecer.
-        for selector in [kAudioHardwarePropertyDefaultOutputDevice,
-                         kAudioHardwarePropertyDefaultSystemOutputDevice,
-                         kAudioHardwarePropertyDevices] {
-            var dir = direccion(selector)
-            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &dir, .main) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.revisar() }
-            }
-        }
+        escucharAlSistema()
         vigia = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.revisar() }
         }
@@ -130,74 +128,131 @@ final class Modelo: ObservableObject {
                 self?.revisar()
             }
         }
+        // Si el sistema de audio se reinicia se pierden los avisos y los ajustes.
+        var reinicio = direccion(kAudioHardwarePropertyServiceRestarted)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &reinicio, .main) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                self?.detener("")
+                self?.virtualRepuesto = nil
+                self?.escucharAlSistema()
+                self?.revisar()
+            }
+        }
+    }
+
+    /// Los avisos llegan al instante; el reloj cubre lo que tarde en aparecer.
+    private func escucharAlSistema() {
+        for selector in [kAudioHardwarePropertyDefaultOutputDevice,
+                         kAudioHardwarePropertyDefaultSystemOutputDevice,
+                         kAudioHardwarePropertyDevices] {
+            var dir = direccion(selector)
+            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &dir, .main) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.revisar() }
+            }
+        }
     }
 
     private func arrancar() {
-        copiarVolumenGuardado()
+        reponerVolumen()
         habiaXFi = buscarXFi() != nil
         salidaVista = salidaElegida()
         avisosVistos = salidaDeAvisos()
+        let guardada = UserDefaults.standard.string(forKey: "ultimaSalida")
+        let actual = salidaVista.flatMap { leerTexto($0, kAudioDevicePropertyDeviceUID) }
+        ultimaFueXFi = ultimaTrasAbrir(previa: ultimaFueXFi, salida: clase(salidaVista),
+                                       cambioConLaAppCerrada: guardada != nil && guardada != actual)
+        anotarSalida()
         cambiarSalidas(.arranque)
         procesarSiCorresponde()
     }
 
-    /// La primera vez con el driver, la barra parte donde estaba el volumen de la app.
-    private func copiarVolumenGuardado() {
-        guard !Self.guardado("volumenVirtualIniciado", false), let virtual = buscarSalidaVirtual() else { return }
-        fijarVolumen(Self.guardado("volumen", Float(0.25)), silencio: false, en: virtual)
-        UserDefaults.standard.set(true, forKey: "volumenVirtualIniciado")
+    /// El driver nace al 100 % y no recuerda nada: la app repone su volumen
+    /// antes de procesar, al abrirse y cada vez que el aparato reaparece.
+    private func reponerVolumen() {
+        guard let virtual = buscarSalidaVirtual() else { return virtualRepuesto = nil }
+        guard virtual != virtualRepuesto else { return }
+        fijarVolumen(Self.guardado("volumen", Float(0.25)), silencio: Self.guardado("silencio", false), en: virtual)
+        virtualRepuesto = virtual
+    }
+
+    private func guardarVolumen() {
+        guard let virtual = virtualRepuesto, virtual == buscarSalidaVirtual() else { return }
+        let v = volumen(de: virtual)
+        UserDefaults.standard.set(v.volumen, forKey: "volumen")
+        UserDefaults.standard.set(v.silencio, forKey: "silencio")
+    }
+
+    private func clase(_ d: AudioObjectID?) -> Salida {
+        guard let d else { return .otra }
+        return d == buscarSalidaVirtual() ? .virtual : d == buscarXFi() ? .xfi : .otra
+    }
+
+    private func anotarSalida() {
+        guard let salida = salidaVista, let uid = leerTexto(salida, kAudioDevicePropertyDeviceUID) else { return }
+        UserDefaults.standard.set(uid, forKey: "ultimaSalida")
+    }
+
+    /// Lo que dice el sistema, salvo que aún no refleje un cambio recién pedido.
+    private func efectiva(_ actual: AudioObjectID?,
+                          _ pendiente: inout (id: AudioObjectID, hasta: TimeInterval)?) -> AudioObjectID? {
+        guard let p = pendiente else { return actual }
+        if actual == p.id || ProcessInfo.processInfo.systemUptime > p.hasta {
+            pendiente = nil
+            return actual
+        }
+        return p.id
     }
 
     private func revisar() {
-        copiarVolumenGuardado()
+        reponerVolumen()
+        guardarVolumen()
         let hayXFi = buscarXFi() != nil
-        let salida = salidaElegida()
-        let avisos = salidaDeAvisos()
+        let salida = efectiva(salidaElegida(), &salidaPendiente)
         let cambioSalida = salida != salidaVista
-        let cambioAvisos = avisos != avisosVistos
         let antes = habiaXFi
-        (salidaVista, avisosVistos, habiaXFi) = (salida, avisos, hayXFi)
+        (salidaVista, avisosVistos, habiaXFi) = (salida, efectiva(salidaDeAvisos(), &avisosPendientes), hayXFi)
 
         if antes && !hayXFi {
             // Si macOS cambió la salida al desenchufar, no fue una elección.
             cambiarSalidas(.desconexion)
         } else if !antes && hayXFi {
             cambiarSalidas(.reconexion)
-        } else if cambioSalida || cambioAvisos {
-            if cambioSalida, let salida {
-                ultimaFueXFi = salida == buscarSalidaVirtual() || salida == buscarXFi()
-            }
+        } else {
+            if cambioSalida { ultimaFueXFi = clase(salida) != .otra }
+            // Se comprueba siempre: no depende de haber visto el cambio.
             cambiarSalidas(.cambioDeSalida)
         }
+        if cambioSalida { anotarSalida() }
         procesarSiCorresponde()
     }
 
     private func cambiarSalidas(_ evento: Evento) {
         let virtual = buscarSalidaVirtual()
-        let tarjeta = buscarXFi()
-        func clase(_ d: AudioObjectID?) -> Salida {
-            d != nil && d == virtual ? .virtual : d != nil && d == tarjeta ? .xfi : .otra
-        }
         let cambio = decidirSalida(evento, Situacion(
-            habilitada: habilitada, salida: clase(salidaElegida()), avisos: clase(salidaDeAvisos()),
-            xfiConectada: tarjeta != nil, driverInstalado: virtual != nil, ultimaFueXFi: ultimaFueXFi))
+            habilitada: habilitada, salida: clase(salidaVista), avisos: clase(avisosVistos),
+            xfiConectada: buscarXFi() != nil, driverInstalado: virtual != nil, ultimaFueXFi: ultimaFueXFi))
 
         func aparato(_ destino: Destino) -> AudioObjectID? {
             switch destino {
             case .virtual: virtual
             case .parlantesDelMac: parlantesDelMac()
-            case .salidaPrincipal: salidaElegida()
+            case .salidaPrincipal: salidaVista
             }
         }
+        let hasta = ProcessInfo.processInfo.systemUptime + 1
         if let destino = cambio.salida, let d = aparato(destino) {
             registro.notice("salida → \(String(describing: destino), privacy: .public) (\(String(describing: evento), privacy: .public))")
             fijarSalida(d)
             salidaVista = d
+            salidaPendiente = (d, hasta)
+            anotarSalida()
         }
-        if let destino = cambio.avisos, let d = aparato(destino) {
+        // Va después: «salida principal» es la recién elegida.
+        if let destino = cambio.avisos, let d = aparato(destino), d != avisosVistos {
             registro.notice("avisos → \(String(describing: destino), privacy: .public)")
             fijarSalidaDeAvisos(d)
             avisosVistos = d
+            avisosPendientes = (d, hasta)
         }
     }
 
@@ -207,7 +262,7 @@ final class Modelo: ObservableObject {
         let esLaSalida = virtual != nil && salidaElegida() == virtual
         let debe = tarjeta != nil && debeProcesar(habilitada: habilitada, salidaEsLaVirtual: esLaSalida)
         if activo && (!debe || !motor.vivo) { detener("") }
-        if debe && !activo { activar() }
+        if debe && !activo && ProcessInfo.processInfo.systemUptime >= reintentarDesde { activar() }
         if !activo {
             let motivo = virtual == nil ? "Falta instalar el driver: ejecuta driver/instalar.sh"
                 : !habilitada ? "Apagada"
@@ -220,6 +275,7 @@ final class Modelo: ObservableObject {
 
     func habilitar(_ valor: Bool) {
         habilitada = valor
+        reintentarDesde = 0
         cambiarSalidas(valor ? .encendido : .apagado)
         procesarSiCorresponde()
     }
@@ -251,6 +307,8 @@ final class Modelo: ObservableObject {
                 MainActor.assumeIsolated { self?.vigilar() }
             }
         } catch {
+            // Sin pausa, crear y destruir la captura volvería a llamar aquí sin parar.
+            reintentarDesde = ProcessInfo.processInfo.systemUptime + 2
             mensaje = "\(error)"
         }
     }
@@ -311,6 +369,7 @@ final class Modelo: ObservableObject {
         if porcentaje != nuevo { porcentaje = nuevo }
         let nuevos = ajustes
         motor.estado.withLock { $0.ajustes = nuevos }
+        guardarVolumen()
     }
 }
 

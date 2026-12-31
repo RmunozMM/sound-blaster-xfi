@@ -49,3 +49,20 @@ private func situacion(_ salida: Salida, avisos: Salida = .otra, habilitada: Boo
 @Test func sinDriverNoCambiaNada() {
     #expect(decidirSalida(.arranque, situacion(.xfi, driver: false)) == Cambio())
 }
+
+@Test func sinLaXFiNoSeQuedaEnXFiSonido() {
+    var s = situacion(.virtual)
+    s.xfiConectada = false
+    #expect(decidirSalida(.arranque, s) == Cambio(salida: .parlantesDelMac))
+    #expect(decidirSalida(.cambioDeSalida, s) == Cambio(salida: .parlantesDelMac))
+}
+
+@Test func conOtraSalidaLosAvisosTampocoQuedanEnLaXFi() {
+    #expect(decidirSalida(.cambioDeSalida, situacion(.otra, avisos: .xfi)) == Cambio(avisos: .salidaPrincipal))
+}
+
+@Test func loElegidoConLaAppCerradaSeRespeta() {
+    #expect(!ultimaTrasAbrir(previa: true, salida: .otra, cambioConLaAppCerrada: true))
+    #expect(ultimaTrasAbrir(previa: true, salida: .otra, cambioConLaAppCerrada: false))
+    #expect(ultimaTrasAbrir(previa: false, salida: .virtual, cambioConLaAppCerrada: true))
+}

@@ -65,7 +65,7 @@ final class Motor {
     /// Falso si el sistema de audio se reinició o cambió algún aparato bajo el motor.
     var vivo: Bool {
         agregado != 0
-            && leer(agregado, kAudioObjectPropertyClass, inicial: AudioClassID(0)) != nil
+            && leer(agregado, kAudioObjectPropertyClass, inicial: AudioClassID(0)) == kAudioAggregateDeviceClassID
             && buscarXFi() == xfi && buscarSalidaVirtual() == virtual
     }
 
