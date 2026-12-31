@@ -1,0 +1,44 @@
+# XFi Sonido
+
+App de barra de menú que toma el sonido del Mac, lo mejora y lo envía a una
+Sound Blaster X-Fi Surround 5.1 USB, pensada para unos Edifier R1000T4.
+
+    ./crear-app.sh
+    open "build/XFi Sonido.app"
+
+## Uso
+
+Si al abrirla la X-Fi es la salida elegida en el Mac, se activa sola.
+
+1. Cable de 3,5 mm a RCA: salida frontal de la X-Fi a una entrada de los parlantes.
+2. Perillas de graves y agudos al centro y volumen de los parlantes bajo.
+3. Ícono del parlante en la barra de menú → "Enviar el sonido a la X-Fi".
+4. La primera vez macOS pide permiso para capturar el audio del sistema.
+
+Teclas de volumen: si la salida elegida en el Mac tiene control de volumen,
+la app la copia. Si no lo tiene (la X-Fi, un monitor), la app se queda con las
+teclas y lleva su propio volumen; para eso pide permiso de Accesibilidad.
+"Nivel máximo" es el tope en ambos casos.
+
+Ojo: con la X-Fi como salida, al salir de la app el sonido queda al máximo de
+la tarjeta. Baja primero la perilla de los parlantes.
+
+La perilla de la X-Fi también sube, baja y silencia ese volumen propio (la app
+la lee con el mismo pedido USB que usa Linux). Solo funciona con la app activa.
+
+Al apagar el interruptor o salir, el Mac vuelve a sonar como antes.
+
+## Ecualizador
+
+Diez bandas de ±12 dB (las del ecualizador Dolby Atmos de Sony), que se arrastran sobre la curva y se oyen al instante.
+Perfiles: Plano, Edifier, Voz, Graves y Noche. Lo que se ajuste queda guardado
+(al elegir un perfil se reemplaza).
+
+"Restablecer predeterminado" vuelve a la mejora activada, perfil Edifier y
+potenciador de graves a la mitad. No cambia el volumen ni el nivel máximo.
+
+## Pendiente
+
+- Los perfiles del ecualizador están puestos a ojo; falta medir los parlantes.
+- La comparación con y sin mejora no iguala el volumen percibido.
+- No arranca sola al iniciar sesión.
