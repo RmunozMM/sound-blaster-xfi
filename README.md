@@ -3,10 +3,13 @@
 App de barra de menú que toma el sonido del Mac, lo mejora y lo envía a una
 Sound Blaster X-Fi Surround 5.1 USB, pensada para unos Edifier R1000T4.
 
-    ./crear-app.sh
-    open "build/XFi Sonido.app"
+    ./crear-app.sh instalar
+    open "/Applications/XFi Sonido.app"
 
 ## Uso
+
+Al abrirla aparece una ventana con el arranque al iniciar sesión, los permisos y
+los controles de sonido. Si ya está en marcha, abrirla otra vez trae esa ventana.
 
 Si al abrirla la X-Fi es la salida elegida en el Mac, se activa sola.
 
@@ -41,4 +44,3 @@ potenciador de graves a la mitad. No cambia el volumen ni el nivel máximo.
 
 - Los perfiles del ecualizador están puestos a ojo; falta medir los parlantes.
 - La comparación con y sin mejora no iguala el volumen percibido.
-- No arranca sola al iniciar sesión.

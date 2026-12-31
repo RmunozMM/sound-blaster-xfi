@@ -15,7 +15,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>cl.rmunoz.xfisonido</string>
   <key>CFBundleExecutable</key><string>XFiSonido</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.1</string>
+  <key>CFBundleShortVersionString</key><string>1.2</string>
   <key>LSMinimumSystemVersion</key><string>14.4</string>
   <key>LSUIElement</key><true/>
   <key>NSAudioCaptureUsageDescription</key>
@@ -26,3 +26,10 @@ PLIST
 identidad=$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')
 codesign --force --sign "${identidad:--}" "$app"
 echo "Lista: $app"
+
+# "./crear-app.sh instalar" la deja en Aplicaciones, donde la encuentra Spotlight.
+if [ "${1:-}" = "instalar" ]; then
+  rm -rf "/Applications/XFi Sonido.app"
+  cp -R "$app" "/Applications/XFi Sonido.app"
+  echo "Instalada en /Applications"
+fi

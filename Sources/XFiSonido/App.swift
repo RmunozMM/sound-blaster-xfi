@@ -23,23 +23,35 @@ struct Principal {
             }
             return
         }
+        // Dos copias se capturarían el audio una a la otra.
+        let otras = NSRunningApplication.runningApplications(withBundleIdentifier: "cl.rmunoz.xfisonido")
+            .filter { $0.processIdentifier != getpid() }
+        if !otras.isEmpty { return }
         XFiSonidoApp.main()
     }
 }
 
 struct XFiSonidoApp: App {
-    @StateObject private var modelo = Modelo()
+    @NSApplicationDelegateAdaptor(Delegado.self) private var delegado
 
     var body: some Scene {
         MenuBarExtra {
-            Panel(modelo: modelo)
+            Panel(modelo: delegado.modelo, abrirConfiguracion: { delegado.mostrarConfiguracion() })
         } label: {
-            Image(systemName: modelo.activo ? "hifispeaker.fill" : "hifispeaker")
-            if modelo.activo && modelo.mandaLaApp {
-                Text(modelo.volumenPropio.silencio ? "0 %" : "\(Int((modelo.volumenPropio.nivel * 100).rounded())) %")
-            }
+            Icono(modelo: delegado.modelo)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+private struct Icono: View {
+    @ObservedObject var modelo: Modelo
+
+    var body: some View {
+        Image(systemName: modelo.activo ? "hifispeaker.fill" : "hifispeaker")
+        if modelo.activo && modelo.mandaLaApp {
+            Text(modelo.volumenPropio.silencio ? "0 %" : "\(Int((modelo.volumenPropio.nivel * 100).rounded())) %")
+        }
     }
 }
 
@@ -87,12 +99,27 @@ final class Modelo: ObservableObject {
         aplicar()
     }
 
+    private var vigia: Timer?
+    private var apagadaAMano = false
+
     /// Con la X-Fi elegida como salida, se activa sola: sin la app sonaría al
     /// máximo de la tarjeta y las teclas de volumen no harían nada.
     init() {
-        Task { @MainActor in
-            if let tarjeta = buscarXFi(), salidaElegida() == tarjeta { alternar() }
+        Task { @MainActor in revisarSalida() }
+        vigia = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.revisarSalida() }
         }
+    }
+
+    private func revisarSalida() {
+        let esLaSalida = buscarXFi().map { salidaElegida() == $0 } ?? false
+        if debeActivarse(activa: activo, apagadaAMano: apagadaAMano, xfiEsLaSalida: esLaSalida) { alternar() }
+    }
+
+    /// El interruptor: si se apaga a mano, no se vuelve a encender sola.
+    func alternarAMano() {
+        apagadaAMano = activo
+        alternar()
     }
 
     /// Vuelve los ajustes de sonido a como vienen. No toca el volumen.
@@ -189,10 +216,12 @@ final class Modelo: ObservableObject {
 
 struct Panel: View {
     @ObservedObject var modelo: Modelo
+    var enVentana = false
+    var abrirConfiguracion: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Toggle("Enviar el sonido a la X-Fi", isOn: Binding(get: { modelo.activo }, set: { _ in modelo.alternar() }))
+            Toggle("Enviar el sonido a la X-Fi", isOn: Binding(get: { modelo.activo }, set: { _ in modelo.alternarAMano() }))
                 .toggleStyle(.switch)
             Text(modelo.mensaje).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -227,12 +256,15 @@ struct Panel: View {
             Text("Nivel máximo")
             Slider(value: $modelo.nivelMaximo, in: 0...1)
             Divider()
+            if !enVentana {
+                Button("Configuración…", action: abrirConfiguracion)
+            }
             HStack {
                 Button("Restablecer predeterminado") { modelo.restablecer() }
                 Spacer()
                 Button("Salir") { NSApplication.shared.terminate(nil) }
             }
-            Text("Powered by RMunozM")
+            Text("Versión \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") · Powered by RMunozM")
                 .font(.caption2).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
         }
